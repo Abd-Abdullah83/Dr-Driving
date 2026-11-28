@@ -113,6 +113,7 @@ BRAKE    equ 200
 DRAG     equ 12
 RACCEL   equ 40
 MAXREV   equ 12*256
+TSPEED   equ 450            ; traffic speed: 45 km/h * 10
 LANESTEP equ 22             ; camera slide speed between lanes (1/256 lane)
 FUEL_HW  equ 16000
 TIME_HW  equ 5600           ; 80 s at 70 ticks per second
@@ -1077,7 +1078,17 @@ static_state:
 
 ; ============================================================================
 ;  ROAD : perspective 3-lane road with dashed lane lines (rows hz+1 .. 166)
+;  The bonus layout adds kerbs, pavement joints, tar seams and shaded asphalt
+;  bands.  All of them are tied to the distance driven, so they flow towards
+;  the player while the car moves and stand still when it stops.
 ; ============================================================================
+; zmod : DX = [zw] mod CX   (clobbers AX)
+zmod:
+    mov ax,[zw]
+    xor dx,dx
+    div cx
+    ret
+
 draw_hw_road:
     mov bx,[hz]
     inc bx
@@ -1097,6 +1108,11 @@ dhw_go:
     shr cx,1
     inc cx
     mov [ew],cx             ; edge line width
+    mov si,bx
+    shl si,1
+    mov ax,[rowz+si]
+    add ax,[carz]
+    mov [zw],ax             ; world distance of this row
     mov ax,-384             ; road edge: 1.5 lanes left of the centre lane
     sub ax,[camx]
     call mulshr8
@@ -1107,23 +1123,71 @@ dhw_go:
     call mulshr8
     add ax,160
     mov [xr],ax
+%ifdef BONUS
+    mov cx,[lw]             ; kerb stones, alternate every 5 m
+    shr cx,1
+    shr cx,1
+    shr cx,1
+    shr cx,1
+    inc cx
+    mov [cw],cx
+    mov cx,100
+    call zmod
+    mov si,C_CURBA
+    cmp dx,50
+    jb dhw_kerb
+    mov si,C_CURBB
+dhw_kerb:
+    mov ax,[xl]
+    sub ax,[cw]
+    mov cx,[xl]
+    call hline
+    mov ax,[xr]
+    mov cx,[xr]
+    add cx,[cw]
+    call hline
+    mov cx,120              ; pavement joints
+    call zmod
+    cmp dx,5
+    jae dhw_noj
+    mov si,C_JOINT
+    xor ax,ax
+    mov cx,[xl]
+    sub cx,[cw]
+    call hline
+    mov ax,[xr]
+    add ax,[cw]
+    mov cx,320
+    call hline
+dhw_noj:
+%endif
     mov ax,[xl]
     mov cx,[xr]
     mov si,C_WHITE
     call hline              ; white band = edge lines
+%ifdef BONUS
+    mov cx,400              ; tar seam across the road every 40 m
+    call zmod
+    mov si,C_SEAM
+    cmp dx,7
+    jb dhw_asph
+    mov cx,160              ; shaded bands of asphalt
+    call zmod
+    mov si,C_ROADD
+    cmp dx,80
+    jb dhw_asph
+    mov si,C_ROADM
+dhw_asph:
+%else
+    mov si,[roadcol]
+%endif
     mov ax,[xl]
     add ax,[ew]
     mov cx,[xr]
     sub cx,[ew]
-    mov si,[roadcol]
     call hline              ; asphalt between them
-    mov si,bx               ; dashed lane lines: on 4 m, off 4 m
-    shl si,1
-    mov ax,[rowz+si]
-    add ax,[carz]
-    xor dx,dx
-    mov cx,80
-    div cx
+    mov cx,80               ; dashed lane lines: on 4 m, off 4 m
+    call zmod
     cmp dx,40
     jae dhw_next
     mov cx,[lw]
@@ -1153,7 +1217,6 @@ dhw_next:
     jmp dhw_row
 dhw_end:
     ret
-
 
 ; ============================================================================
 ;  HUD parts shared by every layout
@@ -1529,29 +1592,20 @@ st_sky:
     ret
 
 ; st_wall : one column of a building facade.  AX = screen x, [s_t] = depth
-; indicator (160 - distance from the vanishing point)
+; indicator (160 - distance from the vanishing point).  Near blocks get framed
+; windows, middle blocks glass bands, far blocks only floor lines.
 st_wall:
     mov [w_x],ax
-    mov ax,[s_t]
-    mov bx,ax
-    shr bx,1
-    shr bx,1
-    shr bx,1                ; t / 8
-    add ax,bx
-    mov cx,87
-    sub cx,ax
-    mov [w_top],cx          ; roof line:  87 - 1.125 t
-    mov ax,87
-    add ax,bx
-    mov [w_base],ax         ; street level: 87 + t / 8
-    sub ax,cx
-    mov [w_h],ax
     xor si,si               ; block number = thresholds still >= t
     xor di,di
+    mov word [w_edge],0
 sw_blk:
     mov ax,[bld_t+di]
     cmp ax,[s_t]
     jb sw_blk_done
+    jne sw_blk_nx
+    mov word [w_edge],1     ; first column of a new building
+sw_blk_nx:
     inc si
     add di,2
     cmp di,14
@@ -1561,29 +1615,67 @@ sw_blk_done:
     mov al,[bld_c+si]
     xor ah,ah
     mov [w_col],ax
+    mov al,[bld_h+si]       ; roof height in eighths of t
+    xor ah,ah
+    mul word [s_t]
+    mov cl,3
+    shr ax,cl
+    mov bx,87
+    sub bx,ax
+    mov [w_top],bx          ; roof line
+    mov ax,[s_t]
+    shr ax,1
+    shr ax,1
+    shr ax,1
+    add ax,87
+    mov [w_base],ax         ; street level
+    sub ax,bx
+    mov [w_h],ax
+    mov si,[w_col]
+    cmp word [w_edge],0
+    je sw_wall
+    mov si,C_LINE           ; dark seam between two buildings
+sw_wall:
     mov ax,[w_x]
-    mov bx,[w_top]
     mov cx,1
     mov dx,[w_h]
-    mov si,[w_col]
-    call rect               ; the wall
-    mov ax,3000             ; windows are spaced evenly in the world, which
-    xor dx,dx               ; in perspective means evenly in 1/t
-    mov cx,[s_t]
-    div cx
-    xor dx,dx
-    mov cx,90
-    div cx
-    mov [w_win],ax          ; window number
-    cmp dx,36
-    jae sw_shop
-    mov ax,[w_h]
+    call rect
+    mov ax,[w_x]            ; cornice and the shadow under it
+    mov bx,[w_top]
+    mov cx,1
+    mov dx,2
+    mov si,C_BLDG3
+    call rect
+    mov bx,[w_top]
+    add bx,2
+    mov dx,1
+    mov si,C_LINE
+    call rect
+    mov ax,[w_h]            ; floor height (6 floors)
     xor dx,dx
     mov cx,6
     div cx
-    mov [w_fh],ax           ; floor height
-    mov word [w_fl],0
-sw_floor:
+    mov [w_fh],ax
+    mov word [w_fl],1
+sw_line:                    ; thin dark line between floors
+    mov ax,[w_fl]
+    mul word [w_fh]
+    add ax,[w_top]
+    mov bx,ax
+    mov ax,[w_x]
+    mov cx,1
+    mov dx,1
+    mov si,C_LINE
+    call rect
+    inc word [w_fl]
+    cmp word [w_fl],6
+    jb sw_line
+    cmp word [s_t],30
+    jb sw_done              ; far blocks: floor lines only
+    cmp word [s_t],70
+    jae sw_win
+    mov word [w_fl],0       ; middle blocks: continuous glass bands
+sw_band:
     mov ax,[w_fl]
     mul word [w_fh]
     add ax,[w_top]
@@ -1591,50 +1683,137 @@ sw_floor:
     shr bx,1
     shr bx,1
     add ax,bx
-    mov bx,ax               ; window top
+    mov bx,ax
     mov dx,[w_fh]
     shr dx,1
-    cmp dx,1
-    jge sw_h
-    mov dx,1
-sw_h:
-    push dx                 ; window height
-    mov ax,[w_fl]           ; some windows are lit
+    mov si,C_WINDARK
+    mov ax,[w_blk]
+    test ax,1
+    jz sw_bc
+    mov si,C_GLASS
+sw_bc:
+    mov ax,[w_x]
+    mov cx,1
+    call rect
+    inc word [w_fl]
+    cmp word [w_fl],5
+    jb sw_band
+    jmp sw_shop
+sw_win:                     ; near blocks: framed windows, evenly spaced in the world
+    mov dx,1                ; s = 100000 / t
+    mov ax,86A0h
+    mov cx,[s_t]
+    div cx
+    xor dx,dx
+    mov cx,156
+    div cx
+    mov [w_win],ax          ; window number, dx = position inside the window cell
+    cmp dx,34
+    jae sw_w1
+    jmp sw_shop
+sw_w1:
+    cmp dx,122
+    jb sw_w2
+    jmp sw_shop
+sw_w2:
+    mov [w_pos],dx
+    mov word [w_fl],0
+sw_floor:
+    mov ax,[w_fl]           ; window top = floor top + fh/8 + 2
+    mul word [w_fh]
+    add ax,[w_top]
+    mov bx,[w_fh]
+    shr bx,1
+    shr bx,1
+    shr bx,1
+    add ax,bx
+    add ax,2
+    mov [w_wy],ax
+    mov dx,[w_fh]           ; window height = fh/2 + fh/8 - 2
+    shr dx,1
+    add dx,bx
+    sub dx,2
+    cmp dx,2
+    jge sw_wh
+    mov dx,2
+sw_wh:
+    mov [w_wh],dx
+    mov si,C_WINFR          ; left / right edge columns are the frame
+    mov ax,[w_pos]
+    cmp ax,40
+    jb sw_draw
+    cmp ax,116
+    jae sw_draw
+    mov ax,[w_fl]           ; some rooms have the light on
     mov cx,3
     mul cx
+    add ax,[w_win]
     mov cx,[w_blk]
     shl cx,1
     add ax,cx
-    add ax,[w_win]
     xor dx,dx
     mov cx,5
     div cx
     mov si,C_WINBLUE
     or dx,dx
-    jnz sw_wc
+    jnz sw_draw
     mov si,C_WINLIT
-sw_wc:
-    pop dx
+sw_draw:
+    mov ax,[w_x]
+    mov bx,[w_wy]
+    mov cx,1
+    mov dx,[w_wh]
+    call rect
+    cmp si,C_WINBLUE        ; unlit glass: darker lower half
+    jne sw_sill
+    mov dx,[w_wh]
+    mov ax,dx
+    shr ax,1
+    mov bx,[w_wy]
+    add bx,ax
+    sub dx,ax
     mov ax,[w_x]
     mov cx,1
+    mov si,C_WINDARK
+    call rect
+sw_sill:
+    mov ax,[w_x]
+    mov bx,[w_wy]
+    add bx,[w_wh]
+    mov cx,1
+    mov dx,1
+    mov si,C_WINFR
     call rect
     inc word [w_fl]
-    cmp word [w_fl],5       ; the 6th floor is the shop front
-    jb sw_floor
+    cmp word [w_fl],5
+    JBL sw_floor
 sw_shop:
-    mov bx,[s_t]            ; brown shop-front strip at street level
-    shr bx,1
-    shr bx,1
-    shr bx,1
-    shr bx,1
-    mov dx,bx
-    add dx,2
-    mov bx,[w_base]
-    sub bx,dx
+    mov ax,[w_fh]           ; shop floor: awning over a dark shop window
+    mov bx,[w_h]
+    sub bx,ax
+    add bx,[w_top]
     mov ax,[w_x]
     mov cx,1
+    mov dx,[w_fh]
+    shr dx,1
+    shr dx,1
+    inc dx
+    mov si,C_AWN1
+    test word [w_win],1
+    jz sw_aw
+    mov si,C_AWN2
+sw_aw:
+    cmp word [s_t],70
+    jae sw_aw2
     mov si,C_BASEBR
+sw_aw2:
     call rect
+    add bx,dx
+    mov dx,[w_fh]
+    shr dx,1
+    mov si,C_SHADE
+    call rect
+sw_done:
     ret
 
 st_highway:
@@ -2861,9 +3040,10 @@ hu_noscore:
     mov word [carz],0
     mov word [speed],0
 hu_traffic:
-    ; traffic drives towards the player at 20 km/h plus our own speed
+    ; traffic drives towards the player at 45 km/h plus our own speed,
+    ; so it keeps moving even when we stand still
     mov ax,[tfrac]
-    add ax,200
+    add ax,TSPEED
     mov [tfrac],ax
     mov cl,8
     shr ax,cl
@@ -2880,6 +3060,35 @@ hu_car:
     call recycle_car        ; it has passed us
     jmp hu_next
 hu_chk:
+    cmp word [speed],0      ; we are stopped: traffic steers round us
+    jne hu_coll
+    cmp ax,400
+    jge hu_coll
+    mov bx,[car_x+si]
+    mov dx,bx
+    sub dx,[camx]           ; sideways offset from us
+    mov cx,dx
+    jns hu_s1
+    neg cx
+hu_s1:
+    cmp cx,256              ; already a whole lane away
+    jge hu_coll
+    cmp dx,0
+    jl hu_left
+    cmp bx,256
+    jge hu_left             ; no lane to the right of the road
+    add bx,4
+    jmp hu_snew
+hu_left:
+    cmp bx,-256
+    jle hu_right
+    sub bx,4
+    jmp hu_snew
+hu_right:
+    add bx,4
+hu_snew:
+    mov [car_x+si],bx
+hu_coll:
     cmp ax,25
     jge hu_next
     cmp ax,-55
@@ -2978,7 +3187,6 @@ pk_init:
     mov word [timemax],TIME_PK
     mov word [hitflash],0
     mov word [hitcool],0
-    mov word [parkhold],0
     mov word [sensor_d],999
     mov byte [endflag],0
     call scene_prepare
@@ -3110,24 +3318,21 @@ pu_cool:
     dec word [hitcool]
 pu_sens:
     call pk_sensor
-    ; parked? middle bay, stopped, whole car between the bay lines
+    ; parked?  Centred in the bay lane and the whole car between the bay lines:
+    ; the car is stopped on the spot and the level ends.
     cmp word [camx],0
-    jne pu_nopark
-    cmp word [speed],0
     jne pu_nopark
     cmp word [carz],BAY_Z0+32
     jl pu_nopark
     cmp word [carz],BAY_Z1-8
     jg pu_nopark
-    inc word [parkhold]
-    cmp word [parkhold],45  ; hold still for about 0.6 s
-    jb pu_tests
+    mov word [speed],0
+    mov word [fracz],0
     add word [score],500
     mov byte [endflag],1
     mov word [endtitle],s_parked
     ret
 pu_nopark:
-    mov word [parkhold],0
 pu_tests:
     cmp word [timeleft],0
     jne pu_t2
@@ -3182,7 +3387,6 @@ gapz      dw 0
 pre_carz  dw 0
 pre_camx  dw 0
 hitcool   dw 0
-parkhold  dw 0
 sensor_d  dw 999
 s_banner  db 'PARKING ',7,' LEVEL 2',0
 s_sensor  db 'SENSOR ',0
@@ -3319,7 +3523,9 @@ dc_w8     dw 0
 dc_x0     dw 0
 dc_y0     dw 0
 
-roadcol   dw C_ROAD         ; asphalt colour (the bonus layout changes it)
+roadcol   dw C_ROAD         ; asphalt colour
+zw        dw 0              ; world distance of the road row being drawn
+cw        dw 0              ; kerb width
 
 ; projection and camera
 gamemode  db 0
@@ -3384,10 +3590,15 @@ w_blk   dw 0
 w_fh    dw 0
 w_fl    dw 0
 w_win   dw 0
+w_edge  dw 0
+w_pos   dw 0
+w_wy    dw 0
+w_wh    dw 0
 spd_i   dw 0
 tgt_x   dw 0
 ; building blocks: depth thresholds (descending) and wall colours
 bld_t   dw 120,88,62,44,30,19,11
+bld_h   db 10,8,11,9,10,8,9,8
 bld_c   db C_BLDG1,C_BLDG2,C_BLDG5,C_BLDG4,C_BLDG3,C_BLDG6,C_BLDG2,C_BLDG4
 s_gear_d db 'D',0
 s_gear_r db 'R',0
@@ -3496,7 +3707,19 @@ C_PAINT     equ 54
 C_ROADL     equ 55
 C_FOLIAGE   equ 56
 C_DASHL     equ 57
-PALN          equ 58
+C_LINE      equ 58
+C_AWN1      equ 59
+C_AWN2      equ 60
+C_ROADM     equ 61
+C_SEAM      equ 62
+C_JOINT     equ 63
+C_WINFR     equ 64
+C_GLASS     equ 65
+C_CURBA     equ 66
+C_CURBB     equ 67
+C_PIER      equ 68
+C_SHADE     equ 69
+PALN          equ 70
 
 palette:
     db  0, 0, 0   ; BLACK
@@ -3557,3 +3780,15 @@ palette:
     db 21,21,23   ; ROADL
     db 15,30,17   ; FOLIAGE
     db 14,14,17   ; DASHL
+    db 22,19,18   ; LINE
+    db 51,15,12   ; AWN1
+    db 12,27,42   ; AWN2
+    db 19,19,21   ; ROADM
+    db 13,13,15   ; SEAM
+    db 33,33,35   ; JOINT
+    db 60,60,58   ; WINFR
+    db 30,40,51   ; GLASS
+    db 56,56,57   ; CURBA
+    db 49,15,13   ; CURBB
+    db 44,37,29   ; PIER
+    db 15,13,13   ; SHADE
