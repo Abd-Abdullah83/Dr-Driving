@@ -1,22 +1,11 @@
-; BONUS - complete game with the detailed layout of Figures 3 and 4
+
 %define BONUS
 %define NEEDSTAT
-; ============================================================================
-;  DR. DRIVING LITE  -  COAL Final Project
-;  Target : 8088 instruction set only (16-bit registers, no 186/286/386 ops)
-;  Build  : nasm -f bin <file>.asm -o <file>.com        Run: DOSBox
-;  Video  : VGA mode 13h (320x200, 256 colours), double buffered
-;  Notes  : no label in this program starts with a dot; shifts by more than
-;           one bit use CL; conditional jumps are always short (see LJ macro).
-; ============================================================================
+
 bits 16
 org 100h
 
-; ---------------------------------------------------------------------------
-;  Macros
-; ---------------------------------------------------------------------------
-; Long conditional jump:  LJ <inverse-condition>, target
-; (a short jump over a near jmp, because 8088 conditional jumps are +-127 only)
+
 %assign LJC 0
 %macro LJ 2
   %assign LJC LJC+1
@@ -101,9 +90,7 @@ K_LEFT   equ 4Bh
 K_RIGHT  equ 4Dh
 K_DOWN   equ 50h
 
-; ---------------------------------------------------------------------------
-;  Game constants
-; ---------------------------------------------------------------------------
+;Game Objects (Constants throughout the game)
 NCARS    equ 6              ; highway traffic cars
 CARCYCLE equ 3600           ; traffic repeats every 360 m (6 cars x 60 m)
 PATLEN   equ 7              ; length of the traffic lane pattern
@@ -120,9 +107,9 @@ TIME_HW  equ 5600           ; 80 s at 70 ticks per second
 FUEL_PK  equ 16000
 TIME_PK  equ 6300           ; 90 s
 
-; ---------------------------------------------------------------------------
-;  Program entry
-; ---------------------------------------------------------------------------
+
+;Start of the program
+
 start:
     cld
     mov bx,1000h            ; give back everything but 64 KB
@@ -174,9 +161,7 @@ nomem_msg db 'Not enough memory.',13,10,'$'
 ;  CORE ENGINE
 ; ============================================================================
 
-; ---------------------------------------------------------------------------
-;  init_tables : row offset table (y*320) used by every drawing routine
-; ---------------------------------------------------------------------------
+
 init_tables:
     push ax
     push si
