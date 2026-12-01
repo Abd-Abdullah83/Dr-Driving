@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/banner.svg" alt="DR . DRIVING LITE — 8088 assembly driving game" width="100%">
+<img src="assets/banner.svg" alt="DR. DRIVING LITE — 8088 assembly driving game" width="100%">
 
 <br>
 
