@@ -12,7 +12,7 @@
 ![Sync](https://img.shields.io/badge/FRAME%20SYNC-70%20Hz-f1c40f?style=for-the-badge)
 
 ### A first-person driving game written entirely in 8088 assembly.
-**No libraries. No C. No tricks.** &nbsp;Just registers, `int 10h`, and a hand-rolled perspective engine.
+***No libraries. No C. No tricks.*** &nbsp;Just registers, `int 10h`, and a hand-rolled perspective engine.
 
 <br>
 
