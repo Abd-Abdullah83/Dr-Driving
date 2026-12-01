@@ -18,7 +18,7 @@
 
 <img src="assets/highway.gif" alt="Gameplay: menu, highway, lane changes, braking" width="720">
 
-<sub>▲ Recorded from the real program running in DOSBox — the menu, a highway run with lane changes, and braking to a stop.</sub>
+<sub>▲ Recorded from the **real program running in DOSBox** — the menu, a highway run with lane changes, and braking to a stop.</sub>
 
 <br><br>
 
