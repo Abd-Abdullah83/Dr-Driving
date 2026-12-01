@@ -4,7 +4,7 @@
 
 <br>
 
-![CCPU](https://img.shields.io/badge/CPU-8088-ff8a1c?style=for-the-badge&logo=intel&logoColor=white)
+![CPU](https://img.shields.io/badge/CPU-8088-ff8a1c?style=for-the-badge&logo=intel&logoColor=white)
 ![Assembler](https://img.shields.io/badge/ASSEMBLER-NASM-6a5acd?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/RUNS%20ON-DOSBOX-1e90ff?style=for-the-badge)
 ![Video](https://img.shields.io/badge/VIDEO-VGA%2013h%20·%20320×200-2ea44f?style=for-the-badge)
